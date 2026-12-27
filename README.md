@@ -1,4 +1,4 @@
-# 電車タスク 🚃
+# イマコレ 🚃
 
 電車に乗ったら、もう迷わない。開いた時点で、今取り組めるタスクが1件表示されます。姿勢と使える時間を変えると、その場で候補が更新されます。
 
@@ -6,9 +6,11 @@ React + Vite + Tailwind CSS / Laravel 12 / PostgreSQL 17。
 
 ## まず動かす（Docker Desktopのみ）
 
-Docker Desktopを起動して、リポジトリ直下で実行します。
+GitとDocker Desktopを用意し、Docker Desktopを起動します。初回は実装のある `develop` ブランチを取得して実行します（現在の `main` には実装が入っていません）。Dockerで動かす場合、ホストへのPHP・Composer・Node.jsのインストールや `.env` の作成は不要です。
 
 ```sh
+git clone --branch develop https://github.com/itou-mizuki/mini-hackathon2026-teamB.git
+cd mini-hackathon2026-teamB
 docker compose up -d --build
 ```
 
@@ -21,6 +23,8 @@ docker compose up -d       # 再起動
 ```
 
 DBとセッションはDockerボリュームに保存します。`docker compose down -v` は全データを消すので、通常の停止には使用しないでください。ポート8000と54329を使います。
+
+各自のPCで起動して、そのPCのブラウザから開く手順です。別の人に自分の `localhost:8000` のURLを送ってもアクセスできません。スマートフォンや別のPCから共通URLでアクセスする公開環境は、まだ用意していません。初回ビルドにはインターネット接続が必要です。ポートの使用中エラーが出た場合は、8000または54329を使う別のアプリを停止してください。
 
 ## 開発する（ホストのPHP・Nodeを使う）
 
@@ -50,7 +54,7 @@ npm run dev
 
 ## できること
 
-- 乗車環境・移動時間の選択、前回条件の保存（PC利用は毎回確認）
+- 乗車環境・移動時間の選択、前回条件の保存
 - 締切・重要度による自動優先順位と、残り時間・重要度を大きく表示する1件のおすすめ
 - 立ち姿・時間・端末・重さに合うタスクだけ抽出
 - 別候補／もっと軽い候補、ピン留め
@@ -100,4 +104,4 @@ PostgreSQLを使う自動テストは、専用の `hitoeki_test` DBに対して�
 
 ## Git
 
-`main` → `develop` → `feat/train-task-mvp`。ZIPのREADMEのみ初期コミット済み。MVP実装を `feat/train-task-mvp` からローカルの `develop` にマージしています。提出時のmainへのマージ・GitHubへのpushはまだ行っていません。
+`main` → `develop` → `feat/train-task-mvp`。MVP実装を `feat/train-task-mvp` から `develop` にマージし、両ブランチをGitHubへpush済みです。`main` へのマージはまだ行っていません。
