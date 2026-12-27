@@ -30,6 +30,43 @@ function Btn({ children, kind = 'primary', className = '', ...props }) {
   return <button className={`btn ${kind} ${className}`} {...props}>{children}</button>;
 }
 
+function FirstVisitGuide({ onDismiss }) {
+  const dialog = useRef(null);
+  const [dismissed, setDismissed] = useState(() => {
+    try { return localStorage.getItem('imakore-guide-seen') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    if (dismissed) return;
+    const element = dialog.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    element.showModal();
+    return () => {
+      element.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [dismissed]);
+  function finish() {
+    try { localStorage.setItem('imakore-guide-seen', '1'); } catch { /* Keep the app usable when storage is blocked. */ }
+    setDismissed(true);
+    onDismiss();
+  }
+  if (dismissed) return null;
+  return <dialog ref={dialog} className="first-guide" aria-labelledby="guide-title" aria-describedby="guide-description" onCancel={event => { event.preventDefault(); finish(); }}>
+    <div className="guide-content">
+      <h2 id="guide-title">イマコレの使い方</h2>
+      <div className="guide-symbol" aria-hidden="true"><Icon name="train" size={58}/></div>
+      <p id="guide-description">移動中の「何しよう」を、<br/>今できるひとつに。</p>
+      <ol className="guide-steps">
+        <li><span aria-hidden="true">1</span><div><h3>＋で、やることを追加</h3><p>やることと締切を入れればOK。</p></div></li>
+        <li><span aria-hidden="true">2</span><div><h3>姿勢と、使える時間を選ぶ</h3><p>今できるタスクを自動で選びます。</p></div></li>
+        <li><span aria-hidden="true">3</span><div><h3>「これを始める」で着手</h3><p>終わったら「完了する」を押します。</p></div></li>
+      </ol>
+    </div>
+    <button className="guide-dismiss" autoFocus onClick={finish}>はじめる</button>
+  </dialog>;
+}
+
 function Deadline({ task, prominent = false }) {
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
@@ -196,7 +233,7 @@ function App() {
               <label className="time-control">使える時間<select aria-label="使える時間" disabled={busy} value={conditions.minutes} onChange={event=>changeConditions({...conditions,minutes:Number(event.target.value)})}>{TIMES.map(value=><option value={value} key={value}>{value}分</option>)}</select></label>
             </div>
           </section>}
-          {!active.length ? <section className="empty first-task"><Icon name={tasks.length ? 'check' : 'plus'} size={38}/><h2>{tasks.length ? '今あるタスクは、すべて完了。' : 'やることを、ひとつ追加。'}</h2><Btn onClick={() => navigate('new')}>タスクを追加する</Btn>{!tasks.length && <button className="text-button" disabled={busy} onClick={() => act(async () => { await api.demo(); await reload(); setNotice('サンプルを追加しました'); })}>サンプルで試す</button>}</section> : finding ? <div className="recommend-loading" role="status"><span className="loading-dot"/>今できるタスクを選んでいます…</div> : suggestion.status === 'error' ? <section className="empty"><p role="alert">{suggestion.message}</p><Btn onClick={() => setRevision(value => value + 1)}>もう一度探す</Btn></section> : recommendation ? <>
+          {!active.length ? <section className="empty first-task"><Icon name={tasks.length ? 'check' : 'plus'} size={38}/><h2>{tasks.length ? '抱えているタスクはありません' : 'やることを、ひとつ追加。'}</h2><Btn onClick={() => navigate('new')}>タスクを追加する</Btn>{!tasks.length && <button className="text-button" disabled={busy} onClick={() => act(async () => { await api.demo(); await reload(); setNotice('サンプルを追加しました'); })}>サンプルで試す</button>}</section> : finding ? <div className="recommend-loading" role="status"><span className="loading-dot"/>今できるタスクを選んでいます…</div> : suggestion.status === 'error' ? <section className="empty"><p role="alert">{suggestion.message}</p><Btn onClick={() => setRevision(value => value + 1)}>もう一度探す</Btn></section> : recommendation ? <>
             <article className="now-task" aria-label="今取り組めるタスク">
               <div className="task-category"><StatusBadge status={recommendation.status}/></div>
               <h2>{recommendation.title}</h2>
@@ -233,14 +270,15 @@ function App() {
         </>}
         {['task', 'edit'].includes(page) && !selected && <div className="empty"><h2>タスクが見つかりません。</h2><Btn onClick={() => navigate('list')}>タスク一覧へ</Btn></div>}
 
-        {page === 'success' && <section className="success"><Icon name="check" size={54}/><h2>ひとつ、完了。</h2>{finished && <p>{finished.title}</p>}<Btn onClick={() => navigate('home')}>次にできることを見る<Icon name="arrow" size={21}/></Btn><button className="text-button" onClick={() => { setFilter('done'); navigate('list'); }}>完了したタスクを見る</button></section>}
+        {page === 'success' && <section className="success"><Icon name="check" size={54}/><h2>完了！</h2><p className="success-message">お疲れ様でした！</p>{finished && <p>{finished.title}</p>}<Btn onClick={() => navigate('home')}>次にできることを見る<Icon name="arrow" size={21}/></Btn><button className="text-button" onClick={() => { setFilter('done'); navigate('list'); }}>完了したタスクを見る</button></section>}
       </>}
     </main>
     <nav className="bottom-nav" aria-label="主な操作">
       <button aria-current={page === 'home' ? 'page' : undefined} onClick={() => navigate('home')}><Icon name="train" size={23}/><span>今やること</span></button>
+      <button className="nav-add" aria-label="タスクを追加する" aria-current={page === 'new' ? 'page' : undefined} onClick={() => navigate('new')}><Icon name="plus" size={34}/></button>
       <button aria-current={['list', 'task', 'edit'].includes(page) ? 'page' : undefined} onClick={() => navigate('list')}><Icon name="list" size={23}/><span>タスク一覧</span></button>
-      <button aria-current={page === 'new' ? 'page' : undefined} onClick={() => navigate('new')}><Icon name="plus" size={23}/><span>追加する</span></button>
     </nav>
+    {loaded && <FirstVisitGuide onDismiss={() => heading.current?.focus({ preventScroll: true })}/>}
   </div>;
 }
 
