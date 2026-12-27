@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/vendor
+**/.env
+backend/public/app
+backend/storage/logs/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/database/*.sqlite

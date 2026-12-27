@@ -1,0 +1,42 @@
+name: hitoeki
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: hitoeki
+      POSTGRES_USER: hitoeki
+      POSTGRES_PASSWORD: local-hitoeki-only
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hitoeki -d hitoeki"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "false"
+      APP_URL: http://localhost:8000
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: hitoeki
+      DB_USERNAME: hitoeki
+      DB_PASSWORD: local-hitoeki-only
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: sync
+    volumes:
+      - app-storage:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  postgres-data:
+  app-storage:
