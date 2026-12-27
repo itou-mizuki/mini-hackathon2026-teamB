@@ -36,12 +36,17 @@ class TaskController extends Controller
         return ['data' => $priority->describe($this->tasks($request)->findOrFail($id))];
     }
 
-    private function rules(Request $request, bool $partial = false): array
+    private function rules(Request $request, ?Task $task = null): array
     {
-        $required = $partial ? 'sometimes' : 'required';
+        $required = $task ? 'sometimes' : 'required';
+        $titleRules = [$required, 'required', 'string'];
+
+        if ($task === null || $request->input('title') !== $task->title) {
+            $titleRules[] = 'max:50';
+        }
 
         return [
-            'title' => [$required, 'required', 'string', 'max:120'], 'notes' => ['nullable', 'string', 'max:5000'],
+            'title' => $titleRules, 'notes' => ['nullable', 'string', 'max:5000'],
             'due_at' => [$required, 'required', 'date'], 'minutes' => ['sometimes', 'integer', Rule::in([5, 10, 15, 20, 30, 45, 60])],
             'importance' => ['sometimes', 'integer', 'between:1,5'], 'weight' => ['sometimes', 'integer', 'between:1,5'],
             'device' => ['sometimes', Rule::in(['phone', 'pc'])], 'pinned' => ['sometimes', 'boolean'],
@@ -66,7 +71,7 @@ class TaskController extends Controller
     public function update(Request $request, int $id, TaskPriority $priority)
     {
         $task = $this->tasks($request)->findOrFail($id);
-        $data = $request->validate($this->rules($request, true));
+        $data = $request->validate($this->rules($request, $task));
         if (isset($data['due_at'])) {
             $data['due_at'] = Carbon::parse($data['due_at'])->utc();
         }
