@@ -7,6 +7,8 @@ import { localDateTime, endOfDay, deadlinePreset, importanceChoices } from './ta
 import './style.css';
 
 const TIMES = [5, 10, 15, 20, 30, 45, 60];
+const COMPLETE_LABEL = '完了した';
+const TITLE_LIMIT = 50;
 const durationLabel = task => task.duration_over_60 ? '60分以上' : `${task.minutes}分`;
 const due = value => new Intl.DateTimeFormat('ja-JP', {
   month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit',
@@ -15,6 +17,11 @@ const navigate = path => { window.location.hash = `/${path}`; };
 const getRoute = () => window.location.hash.replace(/^#\/?/, '') || 'home';
 const importanceLabel = value => value >= 4 ? '高め' : value <= 2 ? '低め' : 'ふつう';
 const weightLabel = value => value <= 2 ? '軽め' : value === 3 ? 'ふつう' : '重め';
+
+function recommendationTitle(title) {
+  const characters = Array.from(title);
+  return characters.length > TITLE_LIMIT ? `${characters.slice(0, TITLE_LIMIT - 1).join('')}…` : title;
+}
 
 function savedConditions() {
   try {
@@ -60,7 +67,7 @@ function FirstVisitGuide({ onDismiss }) {
       <ol className="guide-steps">
         <li><span aria-hidden="true">1</span><div><h3>＋で、やることを追加</h3><p>やることと締切を入れればOK。</p></div></li>
         <li><span aria-hidden="true">2</span><div><h3>姿勢と、使える時間を選ぶ</h3><p>今できるタスクを自動で選びます。</p></div></li>
-        <li><span aria-hidden="true">3</span><div><h3>「これを始める」で着手</h3><p>終わったら「完了する」を押します。</p></div></li>
+        <li><span aria-hidden="true">3</span><div><h3>「これを始める」で着手</h3><p>終わったら「{COMPLETE_LABEL}」を押します。</p></div></li>
       </ol>
     </div>
     <button className="guide-dismiss" autoFocus onClick={finish}>はじめる</button>
@@ -125,6 +132,7 @@ function App() {
   const page = rawPage === 'recommend' ? 'home' : rawPage;
   const id = Number(route.split('/')[1]);
   const selected = tasks.find(task => task.id === id);
+  const showHeader = page !== 'success' && !(page === 'task' && selected?.status === 'in_progress');
   const active = tasks.filter(task => task.status !== 'completed');
   const suggestionKey = JSON.stringify([conditions, excluded, maxWeight, revision, minute]);
   const recommendation = suggestion.key === suggestionKey && suggestion.status === 'ready' ? suggestion.task : null;
@@ -159,9 +167,11 @@ function App() {
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
     setError('');
   }, [route]);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, [route, showHeader, loading]);
   useEffect(() => {
     try { localStorage.setItem('hitoeki-conditions', JSON.stringify(conditions)); } catch { /* Optional convenience. */ }
   }, [conditions]);
@@ -217,12 +227,29 @@ function App() {
     updateTask(task, { status: 'in_progress' }, result => navigate(`task/${result.id}`));
   }
 
-  const titles = { home: '今やること', list: 'タスク一覧', new: 'タスクを追加', edit: 'タスクを編集', task: selected?.status === 'in_progress' ? '取り組み中' : 'タスク詳細', success: '完了' };
+  const titles = { home: '今やること', list: 'タスク一覧', new: 'タスクを追加', edit: 'タスクを編集', task: 'タスク詳細' };
   const title = titles[page] || '今やること';
+  const TaskTitle = showHeader ? 'h2' : 'h1';
 
   return <div className="app-shell">
-    <header className="topbar"><h1 ref={heading} tabIndex={-1} className="page-title">{title}</h1></header>
-    <main className={`page page-${page}`}>
+    {showHeader && <header className="app-header">
+      <div className="topbar"><h1 ref={heading} tabIndex={-1} className="page-title">{title}</h1></div>
+      {page === 'list' && loaded && !loading && <div className="list-controls">
+        <div className="tabs" role="group" aria-label="タスクの状態">
+          <button aria-pressed={filter === 'open'} className={filter === 'open' ? 'selected' : ''} onClick={() => setFilter('open')}>未完了 <span>{active.length}</span></button>
+          <button aria-pressed={filter === 'done'} className={filter === 'done' ? 'selected' : ''} onClick={() => setFilter('done')}>完了 <span>{tasks.length - active.length}</span></button>
+        </div>
+        <div className="list-sort">
+          <span id="list-sort-label">並び替え</span>
+          <select aria-labelledby="list-sort-label" value={sort} onChange={event => setSort(event.target.value)}>
+            <option value="priority">おすすめ順</option>
+            <option value="due">締切が近い順</option>
+            <option value="minutes">時間が短い順</option>
+          </select>
+        </div>
+      </div>}
+    </header>}
+    <main className={`page page-${page}${showHeader ? '' : ' page-without-header'}`}>
       {error && <div className="error" role="alert"><span>{error}</span><button onClick={() => setError('')} aria-label="エラーを閉じる">閉じる</button></div>}
       {notice && <div className="toast" role="status"><Icon name="check" size={18}/>{notice}</div>}
       {loading ? <div className="loading" role="status">読み込んでいます…</div> : !loaded ? <div className="empty"><p>接続を確認してください。</p><Btn onClick={initialize}>もう一度接続する</Btn></div> : <>
@@ -236,21 +263,26 @@ function App() {
           {!active.length ? <section className="empty first-task"><Icon name={tasks.length ? 'check' : 'plus'} size={38}/><h2>{tasks.length ? '抱えているタスクはありません' : 'やることを、ひとつ追加。'}</h2><Btn onClick={() => navigate('new')}>タスクを追加する</Btn>{!tasks.length && <button className="text-button" disabled={busy} onClick={() => act(async () => { await api.demo(); await reload(); setNotice('サンプルを追加しました'); })}>サンプルで試す</button>}</section> : finding ? <div className="recommend-loading" role="status"><span className="loading-dot"/>今できるタスクを選んでいます…</div> : suggestion.status === 'error' ? <section className="empty"><p role="alert">{suggestion.message}</p><Btn onClick={() => setRevision(value => value + 1)}>もう一度探す</Btn></section> : recommendation ? <>
             <article className="now-task" aria-label="今取り組めるタスク">
               <div className="task-category"><StatusBadge status={recommendation.status}/></div>
-              <h2>{recommendation.title}</h2>
+              <h2>{recommendationTitle(recommendation.title)}</h2>
               <Deadline task={recommendation} prominent/>
               <TaskFacts task={recommendation}/>
-              <Btn className="start-action" disabled={busy || finding} onClick={() => startTask(recommendation)}><Icon name="arrow" size={22}/>{busy ? '開いています…' : recommendation.status === 'in_progress' ? '続きから始める' : 'これを始める'}</Btn>
+              <div className="now-task-actions">
+                <Btn className="start-action" disabled={busy || finding} onClick={() => startTask(recommendation)}><Icon name="arrow" size={22}/>{busy ? '開いています…' : recommendation.status === 'in_progress' ? '続きから始める' : 'これを始める'}</Btn>
+                <button className="text-button another-task" disabled={busy || finding} onClick={() => skipTask()}>別のタスクにする</button>
+              </div>
             </article>
-            <button className="text-button another-task" disabled={busy || finding} onClick={() => skipTask()}>別のタスクにする</button>
-            <details className="more-actions"><summary>ほかの操作<Icon name="plus" size={18}/></summary><div><button disabled={busy} onClick={() => skipTask(true)}>もっと軽いタスクを探す</button><button onClick={() => navigate(`task/${recommendation.id}`)}>メモ・詳細を見る</button><button disabled={busy} onClick={() => updateTask(recommendation, { pinned: !recommendation.pinned }, () => setNotice(recommendation.pinned ? 'ピン留めを解除しました' : 'ピン留めしました'))}>{recommendation.pinned ? 'ピン留めを解除' : 'このタスクをピン留め'}</button></div></details>
+            <details className="more-actions home-actions">
+              <summary>ほかの操作<Icon name="plus" size={18}/></summary>
+              <div>
+                <button disabled={busy} onClick={() => skipTask(true)}>もっと軽いタスクを探す</button>
+                <button onClick={() => navigate(`task/${recommendation.id}`)}>メモ・詳細を見る</button>
+                <button disabled={busy} onClick={() => updateTask(recommendation, { pinned: !recommendation.pinned }, () => setNotice(recommendation.pinned ? 'ピン留めを解除しました' : 'ピン留めしました'))}>{recommendation.pinned ? 'ピン留めを解除' : 'このタスクをピン留め'}</button>
+              </div>
+            </details>
           </> : <section className="empty no-match"><h2>{excluded.length ? 'ほかの候補はありません。' : '今の条件に合うタスクはありません。'}</h2>{excluded.length ? <Btn onClick={resetCandidates}>候補をもう一度見る</Btn> : <Btn onClick={changeEnvironment}>乗車条件を変える</Btn>}<button className="text-button" onClick={() => navigate('list')}>タスク一覧を見る</button></section>}
         </>}
 
-        {page === 'list' && <>
-          <div className="tabs" role="group" aria-label="タスクの状態"><button aria-pressed={filter === 'open'} className={filter === 'open' ? 'selected' : ''} onClick={() => setFilter('open')}>未完了 <span>{active.length}</span></button><button aria-pressed={filter === 'done'} className={filter === 'done' ? 'selected' : ''} onClick={() => setFilter('done')}>完了 <span>{tasks.length - active.length}</span></button></div>
-          <details className="list-options"><summary>並び替え<Icon name="settings" size={17}/></summary><div><label>並び順<select aria-label="並び順" value={sort} onChange={event => setSort(event.target.value)}><option value="priority">おすすめ順</option><option value="due">締切が近い順</option><option value="minutes">時間が短い順</option></select></label></div></details>
-          <TaskList tasks={tasks} filter={filter} sort={sort}/>
-        </>}
+        {page === 'list' && <TaskList tasks={tasks} filter={filter} sort={sort}/>}
 
         {(page === 'new' || page === 'edit') && (page === 'new' || selected) && <TaskForm key={route} task={page === 'edit' ? selected : undefined} busy={busy} onCancel={() => navigate(page === 'edit' ? `task/${id}` : 'list')} onSave={data => act(async () => {
           const result = page === 'edit' ? await api.update(id, data) : await api.create(data);
@@ -259,18 +291,29 @@ function App() {
         })}/>}
 
         {page === 'task' && selected && <>
-          <article className="task-detail"><div className="task-category"><StatusBadge status={selected.status}/></div><h2>{selected.title}</h2><Deadline task={selected} prominent/><TaskFacts task={selected}/>
+          <article className="task-detail">
+            <div className="task-category"><StatusBadge status={selected.status}/></div>
+            <TaskTitle className="task-detail-title" ref={showHeader ? undefined : heading} tabIndex={showHeader ? undefined : -1}>{selected.title}</TaskTitle>
+            <Deadline task={selected} prominent/>
+            <TaskFacts task={selected}/>
             {selected.notes && <p className="task-notes">{selected.notes}</p>}
-            {selected.status === 'completed' ? <Btn kind="secondary" disabled={busy} onClick={() => updateTask(selected, { status: 'todo' }, () => setNotice('未完了に戻しました'))}>未完了に戻す</Btn> : <Btn className="complete-action" disabled={busy} onClick={() => selected.status === 'todo' ? startTask(selected) : updateTask(selected, { status: 'completed' }, result => { setFinished(result); resetCandidates(); navigate('success'); })}><Icon name={selected.status === 'todo' ? 'arrow' : 'check'} size={22}/>{selected.status === 'todo' ? 'これを始める' : '完了する'}</Btn>}
+            {selected.status === 'completed' ? <Btn kind="secondary" disabled={busy} onClick={() => updateTask(selected, { status: 'todo' }, () => setNotice('未完了に戻しました'))}>未完了に戻す</Btn> : <Btn className="complete-action" disabled={busy} onClick={() => selected.status === 'todo' ? startTask(selected) : updateTask(selected, { status: 'completed' }, result => { setFinished(result); resetCandidates(); navigate('success'); })}><Icon name={selected.status === 'todo' ? 'arrow' : 'check'} size={22}/>{selected.status === 'todo' ? 'これを始める' : COMPLETE_LABEL}</Btn>}
           </article>
-          <details className="more-actions"><summary>編集・その他の操作<Icon name="plus" size={18}/></summary><div><button onClick={() => navigate(`edit/${id}`)}>タスクを編集する</button>{selected.status === 'in_progress' && <button disabled={busy} onClick={() => updateTask(selected, { status: 'todo' }, () => setNotice('未着手に戻しました'))}>未着手に戻す</button>}<button disabled={busy} onClick={() => updateTask(selected, { pinned: !selected.pinned }, () => setNotice(selected.pinned ? 'ピン留めを解除しました' : 'ピン留めしました'))}>{selected.pinned ? 'ピン留めを解除' : 'ピン留めする'}</button><button className="danger-text" disabled={busy} onClick={() => {
+          <details className="more-actions"><summary>その他の操作<Icon name="plus" size={18}/></summary><div><button onClick={() => navigate(`edit/${id}`)}>タスクを編集する</button>{selected.status === 'in_progress' && <button disabled={busy} onClick={() => updateTask(selected, { status: 'todo' }, () => setNotice('未着手に戻しました'))}>未着手に戻す</button>}<button disabled={busy} onClick={() => updateTask(selected, { pinned: !selected.pinned }, () => setNotice(selected.pinned ? 'ピン留めを解除しました' : 'ピン留めしました'))}>{selected.pinned ? 'ピン留めを解除' : 'ピン留めする'}</button><button className="danger-text" disabled={busy} onClick={() => {
             if (window.confirm('このタスクを削除しますか？この操作は取り消せません。')) act(async () => { await api.remove(id); await reload(); resetCandidates(); setNotice('削除しました'); navigate('list'); });
           }}>タスクを削除する</button></div></details>
-          <button className="text-button back-to-home" onClick={() => navigate('home')}>今やることに戻る</button>
+          <Btn className="back-to-home" onClick={() => navigate('home')}>今やることに戻る</Btn>
         </>}
         {['task', 'edit'].includes(page) && !selected && <div className="empty"><h2>タスクが見つかりません。</h2><Btn onClick={() => navigate('list')}>タスク一覧へ</Btn></div>}
 
-        {page === 'success' && <section className="success"><Icon name="check" size={54}/><h2>完了！</h2><p className="success-message">お疲れ様でした！</p>{finished && <p>{finished.title}</p>}<Btn onClick={() => navigate('home')}>次にできることを見る<Icon name="arrow" size={21}/></Btn><button className="text-button" onClick={() => { setFilter('done'); navigate('list'); }}>完了したタスクを見る</button></section>}
+        {page === 'success' && <section className="success">
+          <Icon name="check" size={54}/>
+          <h1 ref={heading} tabIndex={-1}>完了！</h1>
+          <p className="success-message">お疲れ様でした！</p>
+          {finished && <p>{finished.title}</p>}
+          <Btn onClick={() => navigate('home')}>次にできることを見る<Icon name="arrow" size={21}/></Btn>
+          <button className="text-button" onClick={() => { setFilter('done'); navigate('list'); }}>完了したタスクを見る</button>
+        </section>}
       </>}
     </main>
     <nav className="bottom-nav" aria-label="主な操作">
@@ -288,7 +331,18 @@ function TaskList({ tasks, filter, sort }) {
   ).sort((a, b) => sort === 'due' ? new Date(a.due_at) - new Date(b.due_at) : sort === 'minutes' ? (a.duration_over_60 ? Infinity : a.minutes) - (b.duration_over_60 ? Infinity : b.minutes) : b.priority_score - a.priority_score);
   return visible.length ? <div className="task-list">{visible.map(task => <button key={task.id} className={`task-row ${task.status === 'completed' ? 'done' : ''}`} onClick={() => navigate(`task/${task.id}`)}>
     <div className="row-duration"><span><b>{task.minutes}</b><small>分{task.duration_over_60 && <span className="duration-plus">以上</span>}</small></span><i aria-hidden="true" style={{ width: `${Math.max(8, Math.min(100, task.minutes / 60 * 100))}%` }}/></div>
-    <div className="row-content"><div className="task-row-top"><StatusBadge status={task.status}/>{task.pinned && <Icon name="pin" size={16}/>}</div><h2>{task.title}</h2><div className="row-importance">重要度 {importanceLabel(task.importance)}{task.device==='pc'?' · PCが必要':''}</div><Deadline task={task}/></div><Icon name="arrow" size={19} className="row-arrow"/>
+    <div className="row-content">
+      <div className="row-labels">
+        <div className="task-row-top"><StatusBadge status={task.status}/>{task.pinned && <Icon name="pin" size={16}/>}</div>
+        {task.device === 'pc' && <small className="row-device">PCが必要</small>}
+      </div>
+      <h2>{task.title}</h2>
+    </div>
+    <Icon name="arrow" size={19} className="row-arrow"/>
+    <div className="row-meta">
+      <span>重要度 {importanceLabel(task.importance)}</span>
+      <Deadline task={task}/>
+    </div>
   </button>)}</div> : <div className="empty list-empty"><h2>{filter === 'done' ? '完了したタスクがここに並びます。' : 'まだタスクがありません。'}</h2><button className="text-button" onClick={() => navigate('new')}>タスクを追加する</button></div>;
 }
 
@@ -299,13 +353,22 @@ function TaskForm({ task, busy, onSave, onCancel }) {
     importance: task?.importance || 3, weight: task?.weight || 2, device: task?.device || 'phone', pinned: task?.pinned || false,
   }));
   const [preset, setPreset] = useState(() => deadlinePreset(data.due_at));
+  const titleTooLong = data.title !== task?.title && Array.from(data.title.trim()).length > TITLE_LIMIT;
   const change = (key, value) => setData(previous => ({ ...previous, [key]: value }));
   function selectDeadline(value) {
     setPreset(value);
     if (value !== 'custom') change('due_at', endOfDay(value === 'today' ? 0 : 1));
   }
-  return <form className="simple-form" onSubmit={event => { event.preventDefault(); onSave({ ...data, due_at: new Date(data.due_at).toISOString() }); }}>
-    <label className="field">やること <span className="field-mark required-mark">必須</span><input name="title" required maxLength={120} placeholder="例：サークルの連絡に返信する" value={data.title} onChange={event => change('title', event.target.value)}/></label>
+  return <form className="simple-form" onSubmit={event => {
+    event.preventDefault();
+    if (titleTooLong) return;
+    onSave({ ...data, due_at: new Date(data.due_at).toISOString() });
+  }}>
+    <label className="field">
+      やること <span className="field-mark required-mark">必須</span>
+      <input name="title" required aria-invalid={titleTooLong || undefined} aria-describedby="task-title-limit" placeholder="例：サークルの連絡に返信する" value={data.title} onChange={event => change('title', event.target.value)}/>
+      <small id="task-title-limit">{titleTooLong ? `やることは${TITLE_LIMIT}文字以内で入力してください。` : `${TITLE_LIMIT}文字以内`}</small>
+    </label>
     <fieldset><legend>いつまで？ <span className="field-mark required-mark">必須</span></legend><div className="choices" role="group" aria-label="締切を選ぶ">{[['today', '今日中'], ['tomorrow', '明日中'], ['custom', '日時を指定']].map(([value, label]) => <button type="button" key={value} aria-pressed={preset === value} className={preset === value ? 'selected' : ''} onClick={() => selectDeadline(value)}>{label}</button>)}</div>
       {preset === 'custom' ? <label className="field custom-date">締切日時 <span className="field-mark required-mark">必須</span><input type="datetime-local" required value={data.due_at} onChange={event => change('due_at', event.target.value)}/></label> : <p className="chosen-date">{due(data.due_at)}</p>}
     </fieldset>
@@ -319,7 +382,7 @@ function TaskForm({ task, busy, onSave, onCancel }) {
         <label className="check-field"><input type="checkbox" checked={data.pinned} onChange={event => change('pinned', event.target.checked)}/>ピン留めする <span className="field-mark optional-mark">任意</span></label>
       </div>
     </details>
-    <div className="form-actions"><Btn type="submit" disabled={busy}>{busy ? '保存中…' : task ? '保存する' : 'タスクを追加'}</Btn><button type="button" className="cancel-form" disabled={busy} onClick={onCancel}>× キャンセルする</button></div>
+    <div className="form-actions"><Btn type="submit" disabled={busy || titleTooLong}>{busy ? '保存中…' : task ? '保存する' : 'タスクを追加'}</Btn><button type="button" className="cancel-form" disabled={busy} onClick={onCancel}>× キャンセルする</button></div>
   </form>;
 }
 

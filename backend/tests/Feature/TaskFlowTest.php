@@ -51,6 +51,19 @@ class TaskFlowTest extends TestCase
         $this->assertDatabaseCount('tasks', 0);
     }
 
+    public function test_new_and_changed_titles_are_limited_to_fifty_characters(): void
+    {
+        $this->workspace();
+        $title = str_repeat('あ', 50);
+        $this->postJson('/api/tasks', $this->payload(['title' => $title]))->assertCreated()->assertJsonPath('data.title', $title);
+        $this->postJson('/api/tasks', $this->payload(['title' => $title.'い']))->assertUnprocessable()->assertJsonValidationErrors('title');
+
+        $legacy = $this->task(['title' => $title.'う']);
+        $this->patchJson("/api/tasks/$legacy->id", ['title' => $legacy->title, 'notes' => 'メモ'])->assertOk()->assertJsonPath('data.title', $legacy->title);
+        $this->patchJson("/api/tasks/$legacy->id", ['title' => $title.'え'])->assertUnprocessable()->assertJsonValidationErrors('title');
+        $this->patchJson("/api/tasks/$legacy->id", ['title' => $title])->assertOk()->assertJsonPath('data.title', $title);
+    }
+
     public function test_another_workspace_cannot_access_or_assign_data(): void
     {
         $this->workspace();
